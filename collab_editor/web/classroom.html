@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>导览台 · 教室提示窗口（可折返分段阅读）</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --ink: #e2e8f0;
+    --muted: #94a3b8; --accent: #38bdf8; --ok: #34d399; --warn: #fbbf24;
+    --bad: #f87171; --line: #334155;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+         background:var(--bg); color:var(--ink); line-height:1.6; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); background:#111c33; }
+  header h1 { margin:0; font-size:19px; }
+  header .sub { color:var(--muted); font-size:13px; margin-top:2px; }
+  nav { display:flex; gap:8px; padding:10px 20px; background:#111c33; border-bottom:1px solid var(--line); flex-wrap:wrap;}
+  nav button { background:var(--panel); color:var(--ink); border:1px solid var(--line); padding:8px 16px;
+       border-radius:8px; cursor:pointer; font-size:14px; }
+  nav button.active { background:var(--accent); color:#082f49; border-color:var(--accent); font-weight:700; }
+  main { padding:20px; max-width:1080px; margin:0 auto; }
+  .tab { display:none; } .tab.active { display:block; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:16px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; }
+  label.field { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
+  select, input { background:var(--panel2); color:var(--ink); border:1px solid var(--line); border-radius:8px;
+       padding:9px 10px; font-size:15px; min-width:220px; }
+  button.btn { background:var(--accent); color:#082f49; border:0; border-radius:10px; padding:11px 20px;
+       font-size:15px; font-weight:700; cursor:pointer; }
+  button.btn:disabled { background:#475569; color:#94a3b8; cursor:not-allowed; }
+  button.ghost { background:var(--panel2); color:var(--ink); border:1px solid var(--line); }
+  button.small { padding:6px 12px; font-size:13px; border-radius:8px; }
+  .hint { color:var(--warn); font-size:15px; font-weight:700; }
+  .muted { color:var(--muted); font-size:13px; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted); }
+  .badge.ok { color:var(--ok); border-color:var(--ok); }
+  .badge.bad { color:var(--bad); border-color:var(--bad); }
+  .badge.warn { color:var(--warn); border-color:var(--warn); }
+  /* Reader screen */
+  .reader-stage { text-align:center; padding:26px 18px; border-radius:16px; background:linear-gradient(160deg,#16233d,#1e293b);
+       border:1px solid var(--line); min-height:230px; display:flex; flex-direction:column; justify-content:center; }
+  .progress-line { font-size:15px; color:var(--accent); font-weight:700; margin-bottom:14px; }
+  .segment-text { font-size:clamp(28px, 6vw, 52px); font-weight:800; letter-spacing:0.08em; margin:6px 0 10px; word-break:break-all; }
+  .partial-note { font-size:13px; color:var(--muted); }
+  .dots { display:flex; gap:10px; justify-content:center; margin:16px 0; flex-wrap:wrap; }
+  .dot { width:46px; height:46px; border-radius:12px; border:1px solid var(--line); background:var(--panel2); color:var(--muted);
+       cursor:pointer; font-weight:700; font-size:15px; }
+  .dot.read { background:rgba(52,211,153,.18); border-color:var(--ok); color:var(--ok); }
+  .dot.current { outline:3px solid var(--accent); color:var(--ink); }
+  .pager { display:flex; gap:10px; justify-content:center; margin-top:10px; }
+  .actions { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:16px; }
+  .gate { margin-top:16px; padding:14px; border-radius:12px; border:1px dashed var(--line); text-align:center; }
+  .gate.locked { opacity:.85; } .gate.open { border-style:solid; border-color:var(--ok); background:rgba(52,211,153,.08); }
+  .result { border-radius:12px; padding:16px; margin-top:14px; white-space:pre-wrap; font-size:14px; }
+  .result.issued { background:rgba(52,211,153,.1); border:1px solid var(--ok); }
+  .result.withheld { background:rgba(248,113,113,.1); border:1px solid var(--bad); }
+  .banner { border-radius:10px; padding:10px 14px; margin-bottom:12px; font-size:14px; }
+  .banner.stale { background:rgba(251,191,36,.12); border:1px solid var(--warn); color:var(--warn); }
+  .banner.info { background:rgba(56,189,248,.1); border:1px solid var(--accent); color:var(--accent); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  code { background:var(--panel2); padding:1px 6px; border-radius:6px; font-size:12.5px; }
+  .chain-item { border-left:3px solid var(--line); padding:8px 12px; margin:10px 0; background:var(--panel2); border-radius:0 10px 10px 0; }
+  .chain-item.effective { border-left-color:var(--ok); }
+  .chain-item.withdrawn { border-left-color:var(--bad); opacity:.85; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .hidden { display:none !important; }
+  footer { color:var(--muted); font-size:12px; text-align:center; padding:20px; }
+  @media (max-width:640px){ select{min-width:0; width:100%;} .row{flex-direction:column; align-items:stretch;} }
+</style>
+</head>
+<body>
+<header>
+  <h1>导览台 · 教室提示窗口</h1>
+  <div class="sub">馆方签件分段合看 · 可折返分段阅读界面（方案 B）· 仅当前界面确认读毕的凭据可提交教具</div>
+</header>
+<nav>
+  <button data-tab="reader" class="active">① 屏台分段阅读</button>
+  <button data-tab="duty">② 值班员核查</button>
+  <button data-tab="records">③ 本组练习结单</button>
+</nav>
+<main>
+  <!-- ============ READER ============ -->
+  <section id="tab-reader" class="tab active">
+    <div class="card">
+      <div class="row">
+        <label class="field">选择屏
+          <select id="screen-select"></select>
+        </label>
+        <label class="field">本次来访者（授权班别 / 截止）
+          <select id="visitor-select"></select>
+        </label>
+        <button class="btn" id="start-btn">开台 / 建立阅读会话</button>
+        <button class="btn ghost small hidden" id="resume-btn">断线重连并复核</button>
+        <button class="btn ghost small hidden" id="refresh-btn">按新版交件重读</button>
+      </div>
+      <div id="start-info" class="muted" style="margin-top:10px">先从现有字幕交接入口建立的交件链中解析该屏当前有效版本，再开分段阅读。</div>
+      <div id="recon-banner"></div>
+    </div>
+
+    <div class="card hidden" id="reader-card">
+      <div class="reader-stage">
+        <div class="progress-line" id="progress-line">第 1 段，尚未读完</div>
+        <div class="segment-text" id="segment-text">—</div>
+        <div class="partial-note" id="partial-note"></div>
+        <div class="pager" id="pager"></div>
+      </div>
+      <div class="dots" id="dots"></div>
+      <div class="actions">
+        <button class="btn ghost" id="prev-seg-btn">↶ 折返上一段</button>
+        <button class="btn" id="read-btn">我已读完本段</button>
+        <button class="btn ghost" id="next-seg-btn">下一段 →</button>
+      </div>
+      <div class="gate locked" id="pass-gate">
+        <div id="gate-text" class="muted">通行按钮未开放：须在同一会话依序读齐全部具名段。独立半句不会被当作完整指令。</div>
+        <button class="btn hidden" id="issue-btn" style="margin-top:10px">提交当前读毕凭据 · 请教具出具合成通行回执</button>
+      </div>
+      <div id="complete-box"></div>
+      <div id="issue-result"></div>
+    </div>
+  </section>
+
+  <!-- ============ DUTY ============ -->
+  <section id="tab-duty" class="tab">
+    <div class="card">
+      <div class="row">
+        <label class="field">值班核查屏
+          <select id="duty-screen-select"></select>
+        </label>
+        <button class="btn" id="audit-btn">核查该屏段落实读与交接来源</button>
+      </div>
+      <div class="muted" style="margin-top:8px">从旧交稿与签收记录重建交接链；中间被撤下的替换句只列历史，不计入最后那次交接。</div>
+    </div>
+    <div id="audit-result"></div>
+  </section>
+
+  <!-- ============ RECORDS ============ -->
+  <section id="tab-records" class="tab">
+    <div class="card">
+      <div class="row">
+        <label class="field">班级组（外部只看授权提示与本组结单）
+          <select id="class-select"></select>
+        </label>
+        <button class="btn" id="records-btn">查询本组结单</button>
+      </div>
+    </div>
+    <div id="records-result"></div>
+  </section>
+</main>
+<footer>本地无第三方依赖原型 · 普通字幕原发布流程仍由 <code>collab</code> 命令可查 · 上轮回执只解释旧场</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let STATE = { screens: [], visitors: [], classes: [] };
+let S = null;            // current session
+let VIEW = null;         // current open_segment projection
+let pageIndex = 0;
+let credential = null;
+let completing = false;  // guard against duplicate read-complete credentials
+
+async function api(method, path, body) {
+  const opts = { method, headers: { "Content-Type": "application/json" } };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const resp = await fetch(path, opts);
+  let json = null;
+  try { json = await resp.json(); } catch (e) { json = { ok:false, error:{message:"bad json"} }; }
+  return { status: resp.status, json };
+}
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtTime(iso) { return iso ? esc(iso.replace("T"," ").replace("+00:00"," UTC")) : ""; }
+
+function switchTab(name) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
+}
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+async function loadState() {
+  const r = await api("GET", "/api/state");
+  if (!r.json.ok) { alert("无法加载状态：" + JSON.stringify(r.json.error)); return; }
+  STATE = r.json;
+  const screenOpts = STATE.screens.map(s => `<option value="${esc(s.screen_id)}">${esc(s.screen_id)} · ${esc(s.name)}（${esc(s.kind)}，页宽${s.page_chars}）</option>`).join("");
+  $("screen-select").innerHTML = screenOpts;
+  $("duty-screen-select").innerHTML = screenOpts;
+  const visOpts = STATE.visitors.map(v => `<option value="${esc(v.visit_id)}">${esc(v.visit_id)} · 班 ${esc(v.class_id)} · 截止 ${fmtTime(v.practice_deadline)}</option>`).join("");
+  $("visitor-select").innerHTML = visOpts;
+  $("class-select").innerHTML = STATE.classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+}
+
+function renderReconBanner(recon) {
+  const box = $("recon-banner");
+  if (!recon) { box.innerHTML = ""; return; }
+  if (recon.bundle_status === "current") {
+    box.innerHTML = `<div class="banner info">重连复核通过：已读段仍来自当前有效交件 <code>${esc(recon.current_handoff_id)}</code>，阅读进度保留。</div>`;
+  } else if (recon.bundle_status === "rebound") {
+    box.innerHTML = `<div class="banner info">同一签件版本经新交件记录重发，已自动复核绑定到 <code>${esc(recon.current_handoff_id)}</code>，已读有效。</div>`;
+  } else if (recon.bundle_status === "changed") {
+    box.innerHTML = `<div class="banner stale">检测到同位置字幕/段码已更换：原已读段 ${esc((recon.stale_reads||[]).join("、") || "（部分）")} 属于旧交件，<b>不得与新版本拼接</b>。请点“按新版交件重读”后依序读齐。</div>`;
+    $("refresh-btn").classList.remove("hidden");
+  } else {
+    box.innerHTML = `<div class="banner stale">该屏当前没有有效交件，通行暂缓。</div>`;
+  }
+}
+
+function renderDots() {
+  if (!S) return;
+  const segs = S.bundle.segments.slice().sort((a,b) => a.order - b.order);
+  $("dots").innerHTML = segs.map(s => {
+    const read = !!S.reads[s.segment_id];
+    const cur = VIEW && VIEW.segment.segment_id === s.segment_id;
+    return `<button class="dot ${read?"read":""} ${cur?"current":""}" data-seg="${esc(s.segment_id)}" title="第${s.order}段${read?"·已读":"·未读"}${s.delivered?"":"·未送达"}">${s.order}${read?"✓":""}</button>`;
+  }).join("");
+  document.querySelectorAll("#dots .dot").forEach(b => b.addEventListener("click", () => showSegment(b.dataset.seg, 0)));
+}
+
+function renderReader() {
+  if (!VIEW) return;
+  const seg = VIEW.segment;
+  $("progress-line").textContent = VIEW.display.hint + `（第 ${seg.order} / ${seg.total_orders} 段）`;
+  $("segment-text").textContent = seg.pages[pageIndex] || "";
+  $("partial-note").textContent = VIEW.display.partial_notice;
+  // pager
+  const pager = $("pager");
+  if (seg.page_count > 1) {
+    pager.innerHTML = `
+      <button class="btn ghost small" id="page-prev" ${pageIndex===0?"disabled":""}>上一页</button>
+      <span class="badge">页 ${pageIndex+1}/${seg.page_count}</span>
+      <button class="btn ghost small" id="page-next" ${pageIndex>=seg.page_count-1?"disabled":""}>下一页</button>`;
+    $("page-prev").onclick = () => { pageIndex = Math.max(0, pageIndex-1); renderReader(); };
+    $("page-next").onclick = () => { pageIndex = Math.min(seg.page_count-1, pageIndex+1); renderReader(); };
+  } else { pager.innerHTML = ""; }
+  renderDots();
+  const progress = VIEW.progress;
+  const allRead = progress.all_read;
+  const readHere = !!S.reads[seg.segment_id];
+  const readBtn = $("read-btn");
+  readBtn.disabled = readHere || pageIndex < seg.page_count - 1;
+  readBtn.textContent = readHere ? "本段已读完 ✓" : (seg.page_count > 1 && pageIndex < seg.page_count-1 ? "请翻到本段最后一页" : "我已读完本段");
+  const gate = $("pass-gate");
+  if (credential && credential.credential_id) {
+    gate.className = "gate open";
+    $("gate-text").innerHTML = `当前界面已确认整句读毕，凭据 <code>${esc(credential.credential_id)}</code>（封印 ${esc(credential.credential_seal.slice(0,22))}…）。只提交这份当前凭据。`;
+    $("issue-btn").classList.remove("hidden");
+  } else if (allRead) {
+    gate.className = "gate open";
+    $("gate-text").textContent = "全部段已读齐，正在生成当前界面读毕凭据…";
+    $("issue-btn").classList.add("hidden");
+    maybeComplete();
+  } else {
+    gate.className = "gate locked";
+    $("gate-text").textContent = `通行按钮未开放：已读 ${progress.read_count}/${progress.required_count} 段；须在同一会话依序读齐。独立半句不会被当作完整指令。`;
+    $("issue-btn").classList.add("hidden");
+  }
+}
+
+async function showSegment(segmentId, page) {
+  if (!S) return;
+  const r = await api("POST", `/api/sessions/${S.session_id}/open`, { segment_id: segmentId, page: page || 0 });
+  if (!r.json.ok) {
+    $("issue-result").innerHTML = `<div class="result withheld">无法打开该段：${esc(r.json.error && r.json.error.message || r.status)}</div>`;
+    return;
+  }
+  VIEW = r.json.view; pageIndex = VIEW.segment.page_index;
+  renderReconBanner(VIEW.reconciliation);
+  renderReader();
+}
+
+async function refreshSessionFromServer() {
+  if (!S) return;
+  const r = await api("GET", `/api/sessions/${S.session_id}`);
+  if (r.json.ok) { S = r.json.session; renderReconBanner(r.json.reconciliation); renderDots(); }
+}
+
+async function maybeComplete() {
+  if (completing || credential) return;
+  completing = true;
+  try {
+    const r = await api("POST", `/api/sessions/${S.session_id}/complete`, {});
+    if (r.json.status === "complete") {
+      credential = r.json.credential;
+      $("complete-box").innerHTML = `<div class="result issued">读毕凭据已由当前界面生成：<b>${esc(credential.credential_id)}</b><br>
+        绑定交件 <code>${esc(credential.handoff_id)}</code> · 签件 <code>${esc(credential.manifest_id)}</code> · 段数 ${credential.segment_reads.length}。</div>`;
+      await refreshSessionFromServer();
+      renderReader();
+    } else if (r.json.status === "blocked") {
+      renderReconBanner(r.json.reconciliation);
+      $("complete-box").innerHTML = `<div class="result withheld">无法确认读毕：${esc(r.json.code)}。请按当前有效交件重读。</div>`;
+    } else {
+      $("complete-box").innerHTML = `<div class="result withheld">读毕不完整：${esc(JSON.stringify(r.json.missing_reads || r.json.missing_delivery || r.json.code))}</div>`;
+    }
+  } finally {
+    completing = false;
+  }
+}
+
+$("start-btn").addEventListener("click", async () => {
+  const screen_id = $("screen-select").value, visit_id = $("visitor-select").value;
+  $("issue-result").innerHTML = ""; $("complete-box").innerHTML = ""; credential = null; VIEW = null;
+  const r = await api("POST", "/api/sessions", { screen_id, visit_id });
+  if (!r.json.ok) { $("start-info").innerHTML = `<span class="badge bad">开台失败：${esc(r.json.error && r.json.error.message)}</span>`; return; }
+  S = r.json.session;
+  $("reader-card").classList.remove("hidden");
+  $("resume-btn").classList.remove("hidden");
+  $("refresh-btn").classList.add("hidden");
+  $("start-info").innerHTML = `会话 <code>${esc(S.session_id)}</code> 已绑定当前有效交件 <code>${esc(S.handoff_id)}</code>，共 ${S.bundle.segments.length} 个必需段。`;
+  renderReconBanner(null);
+  const first = S.bundle.segments.slice().sort((a,b)=>a.order-b.order)[0];
+  await showSegment(first.segment_id, 0);
+});
+
+$("read-btn").addEventListener("click", async () => {
+  if (!VIEW) return;
+  const segId = VIEW.segment.segment_id;
+  const r = await api("POST", `/api/sessions/${S.session_id}/read`, { segment_id: segId, pages_seen: VIEW.segment.page_count });
+  if (!r.json.ok) {
+    $("issue-result").innerHTML = `<div class="result withheld">本段确认被拦：${esc(r.json.error && r.json.error.message || r.status)}</div>`;
+    return;
+  }
+  $("issue-result").innerHTML = "";
+  await refreshSessionFromServer();
+  // Advance to next unread segment in order, or stay for rewind review.
+  const next = S.bundle.segments.slice().sort((a,b)=>a.order-b.order).find(s => !S.reads[s.segment_id]);
+  if (next) { await showSegment(next.segment_id, 0); } else { await showSegment(segId, 0); }
+});
+
+$("prev-seg-btn").addEventListener("click", async () => {
+  if (!VIEW) return;
+  const curOrder = VIEW.segment.order;
+  const prev = S.bundle.segments.filter(s => s.order < curOrder).sort((a,b)=>b.order-a.order)[0];
+  if (prev) await showSegment(prev.segment_id, 0);
+});
+$("next-seg-btn").addEventListener("click", async () => {
+  if (!VIEW) return;
+  const curOrder = VIEW.segment.order;
+  const next = S.bundle.segments.filter(s => s.order > curOrder).sort((a,b)=>a.order-b.order)[0];
+  if (next) await showSegment(next.segment_id, 0);
+});
+
+$("resume-btn").addEventListener("click", async () => {
+  await refreshSessionFromServer();
+  if (VIEW) await showSegment(VIEW.segment.segment_id, VIEW.segment.page_index);
+});
+$("refresh-btn").addEventListener("click", async () => {
+  const r = await api("POST", `/api/sessions/${S.session_id}/refresh`, {});
+  if (!r.json.ok) { alert("刷新失败：" + JSON.stringify(r.json.error)); return; }
+  S = r.json.session; credential = null; $("complete-box").innerHTML = ""; $("issue-result").innerHTML = "";
+  $("refresh-btn").classList.add("hidden");
+  const first = S.bundle.segments.slice().sort((a,b)=>a.order-b.order)[0];
+  await showSegment(first.segment_id, 0);
+});
+
+$("issue-btn").addEventListener("click", async () => {
+  $("issue-result").innerHTML = `<div class="result">教具核验中…</div>`;
+  const r = await api("POST", "/api/issue", { session_id: S.session_id });
+  const j = r.json;
+  if (j.status === "issued" || j.status === "already-issued") {
+    const rc = j.receipt;
+    $("issue-result").innerHTML = `<div class="result issued">${j.status === "already-issued" ? "本组本轮已有回执（幂等返回同一份）" : "✅ 教具已为本组出具一次合成通行回执"}
+回执号：<b>${esc(rc.receipt_id)}</b>
+班别：${esc(rc.class_id)}（${esc(rc.visit_id)} / ${esc(rc.round_id || "")}）
+整句原文：<b>${esc(rc.instruction_text)}</b>
+依据签件：${esc(rc.manifest_id)} rev${rc.manifest_revision} ${esc(rc.manifest_seal.slice(0,22))}…
+依据交件：${esc(rc.handoff_id)}
+分段来源：${rc.segments.map(s => `第${s.order}段 ${esc(s.segment_id)}←${esc(s.source_handoff_id)}${s.source_signoff_id?"/"+esc(s.source_signoff_id):""}`).join("；")}
+出具时刻：${fmtTime(rc.issued_at)} · 截止：${fmtTime(rc.practice_deadline)}
+回执封印：${esc(rc.receipt_seal.slice(0,26))}…</div>`;
+  } else {
+    const reasons = (j.reasons || []).map(x => `• [${esc(x.code)}] ${esc(x.message)}${x.detail ? " " + esc(JSON.stringify(x.detail)) : ""}`).join("\n");
+    $("issue-result").innerHTML = `<div class="result withheld">⛔ 回执一律搁下（决策 ${esc(j.decision_id || "")}）：\n${reasons || "未知原因"}</div>`;
+  }
+});
+
+// ---------- Duty audit ----------
+$("audit-btn").addEventListener("click", async () => {
+  const sid = $("duty-screen-select").value;
+  $("audit-result").innerHTML = `<div class="card muted">核查中…</div>`;
+  const r = await api("GET", `/api/audit/${encodeURIComponent(sid)}`);
+  if (!r.json.ok) { $("audit-result").innerHTML = `<div class="card result withheld">核查失败：${esc(r.json.error && r.json.error.message)}</div>`; return; }
+  const rep = r.json.report;
+  let html = `<div class="card"><b>${esc(rep.screen.screen_id)}</b> · ${esc(rep.screen.name)}
+    <span class="badge ${rep.effective_handoff_id ? "ok" : "bad"}">当前有效交接：${esc(rep.effective_handoff_id || "无")}</span>
+    <div class="muted" style="margin-top:6px">交接链（旧交稿/签收记录）：</div>`;
+  rep.chain.forEach(c => {
+    const cls = c.is_effective ? "effective" : (c.withdrawn ? "withdrawn" : "");
+    html += `<div class="chain-item ${cls}">
+      <b>${esc(c.handoff_id)}</b>
+      <span class="badge ${c.is_effective?"ok":c.withdrawn?"bad":"warn"}">${c.is_effective?"当前有效":c.withdrawn?"已撤下":"历史"}</span>
+      status=${esc(c.status)} · manifest=${esc(c.manifest_id)} · 封印校验=${c.manifest_seal_verified?"✓":"✗"} · ${fmtTime(c.delivered_at)}
+      ${c.withdraw_reason ? `<div style="color:var(--bad)">撤下原因：${esc(c.withdraw_reason)}</div>` : ""}
+      ${c.source_ref && c.source_ref.packet_id ? `<div class="muted">源自现有字幕交接包：${esc(c.source_ref.packet_id)}</div>` : ""}
+      <div class="muted">实发段：${c.segment_checks.map(sc => `${esc(sc.delivered.segment_id)}#${sc.delivered.order}=${esc(sc.delivered.text)}${sc.manifest_match?"":"<span style='color:var(--bad)'>[与签件不符]</span>"}`).join("；")}</div>
+      ${c.signoffs.map(s => `<div class="muted">签收 ${esc(s.signoff_id)} · ${esc(s.signer)} · ${fmtTime(s.signed_at)}：${s.coverage.map(x => `${esc(x.segment_id)}${x.readable&&x.complete?"✓可读完整":"✗"}`).join(" ")}</div>`).join("")}
+    </div>`;
+  });
+  html += `</div>`;
+  rep.instructions.forEach(instr => {
+    html += `<div class="card"><b>合看指令 ${esc(instr.instruction_id)}</b>（${esc(instr.title||"")}，签件 ${esc(instr.manifest_id)}）
+      <div style="margin:8px 0">
+        <span class="badge ${instr.assembly_complete?"ok":"bad"}">组装完整：${instr.assembly_complete}</span>
+        <span class="badge ${instr.all_complete_readable?"ok":"bad"}">全部完整可读：${instr.all_complete_readable}</span>
+        ${instr.missing_segments.length?`<span class="badge bad">缺段 ${esc(instr.missing_segments.join(","))}</span>`:""}
+        ${instr.unreadable_segments.length?`<span class="badge warn">不可读 ${esc(instr.unreadable_segments.join(","))}</span>`:""}
+        ${instr.mismatched_segments.length?`<span class="badge bad">哈希不符 ${esc(instr.mismatched_segments.join(","))}</span>`:""}
+      </div>
+      <table><thead><tr><th>位置</th><th>具名段 / 原文</th><th>屏上完整可读</th><th>来自哪份交接 / 签收</th></tr></thead><tbody>`;
+    instr.segments.forEach(row => {
+      html += `<tr>
+        <td>第${row.order}段</td>
+        <td><code>${esc(row.segment_id)}</code><br>${esc(row.required_text)}${row.delivered_text && row.delivered_text !== row.required_text ? `<br><span style="color:var(--bad)">实发：${esc(row.delivered_text)}</span>` : ""}</td>
+        <td>${row.complete_readable ? '<span class="badge ok">是 ✓</span>' : '<span class="badge bad">否 ✗</span>'}${row.readable_evidence ? `<div class="muted">${esc(row.readable_evidence.signoff_id)} 哈希匹配=${row.readable_evidence.coverage_hash_matches?"✓":"✗"}</div>` : ""}</td>
+        <td>交接 <code>${esc(row.source.handoff_id)}</code>（${esc(row.source.handoff_status)}）<br>签收 <code>${esc(row.source.signoff_id || "—")}</code><br>签件封印 <code>${esc((row.source.manifest_seal||"").slice(0,22))}…</code>
+          ${row.also_in_withdrawn_handoffs.length ? `<div style="color:var(--warn)">亦见于已撤下 ${esc(row.also_in_withdrawn_handoffs.join(","))}（不计入最后交接）</div>` : ""}</td>
+      </tr>`;
+    });
+    html += `</tbody></table></div>`;
+  });
+  $("audit-result").innerHTML = html;
+});
+
+// ---------- Group records ----------
+$("records-btn").addEventListener("click", async () => {
+  const cls = $("class-select").value;
+  $("records-result").innerHTML = `<div class="card muted">查询中…</div>`;
+  const r = await api("GET", `/api/group/${encodeURIComponent(cls)}`);
+  if (!r.json.ok) { $("records-result").innerHTML = `<div class="card result withheld">查询失败：${esc(r.json.error && r.json.error.message)}</div>`; return; }
+  const b = r.json.bundle;
+  let html = `<div class="card"><b>外部可见：班 ${esc(b.class_id)}</b>
+    <div class="muted">仅包含授权教室提示（当前适用签件）与属于本组的练习结单；其他班别与值班核查链不外露。</div></div>`;
+  html += `<div class="card"><b>授权教室提示（${b.authorized_prompts.length} 份）</b>`;
+  if (!b.authorized_prompts.length) html += `<div class="muted">当前没有对本班适用的签件提示。</div>`;
+  b.authorized_prompts.forEach(p => {
+    html += `<div class="chain-item effective">签件 <code>${esc(p.manifest_id)}</code> rev${p.revision} · ${esc(p.signer)} · 封印 ${esc(p.seal.slice(0,22))}…`;
+    p.instructions.forEach(i => {
+      html += `<div style="margin-top:6px"><b>${esc(i.instruction_id)}</b>（须合看）：` +
+        i.segments.map(s => `<span class="badge">第${s.order}段 ${esc(s.text)}</span>`).join(" ") + `</div>`;
+    });
+    html += `</div>`;
+  });
+  html += `</div>`;
+  html += `<div class="card"><b>本组练习结单（${b.practice_receipts.length} 张）</b>`;
+  if (!b.practice_receipts.length) html += `<div class="muted">本组尚无已出具的通行回执。</div>`;
+  b.practice_receipts.forEach(rc => {
+    html += `<div class="chain-item effective"><code>${esc(rc.receipt_id)}</code> · ${esc(rc.status)} · 场次 ${esc(rc.visit_id)} / 轮 ${esc(rc.round_id||"")}
+      <div>整句：<b>${esc(rc.instruction_text)}</b> · 交件 <code>${esc(rc.handoff_id)}</code> · 出具 ${fmtTime(rc.issued_at)}</div>
+      <div class="muted">上一轮/旧场回执只可解释旧场，不能用于新练习。</div></div>`;
+  });
+  html += `</div>`;
+  $("records-result").innerHTML = html;
+});
+
+loadState();
+</script>
+</body>
+</html>

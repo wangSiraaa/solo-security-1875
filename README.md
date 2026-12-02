@@ -29,11 +29,33 @@ bash ./demo.sh
 
 它会运行：
 
-1. 11 个单元测试；
-2. 37 项内置端到端断言，生成在 `demo-run/`；
-3. 独立进程的 CLI 场景，生成在 `cli-run/`。
+1. 25 个单元测试（11 个协作编辑器回归 + 14 个教室提示/回执）；
+2. 协作编辑器 37 项内置端到端断言，生成在 `demo-run/`；
+3. 独立进程的协作 CLI 场景，生成在 `cli-run/`；
+4. 教室窗口 84 项内置断言（含三个委员工况的真实 HTTP 走查），生成在 `classroom-run/CLASSROOM-REPORT.md`；
+5. 独立进程的教室 CLI + HTTP 场景（真实起服务、curl/urllib 走三工况与两种暂缓例），生成在 `classroom-cli-run/`。
 
-只运行内置场景：
+只运行教室端到端场景：
+
+```bash
+python3 -m collab_editor classroom-demo --root ./classroom-run
+cat ./classroom-run/CLASSROOM-REPORT.md
+```
+
+只运行教室独立进程流程：
+
+```bash
+bash examples/classroom_scenario.sh ./classroom-cli-run 8137
+```
+
+启动可由委员亲手操作的界面（可折返分段阅读 + 值班核查 + 本组结单三个页签）：
+
+```bash
+python3 -m collab_editor classroom serve --root ./classroom-cli-run --port 8137
+# 浏览器打开 http://127.0.0.1:8137/
+```
+
+只运行原协作编辑器内置场景：
 
 ```bash
 python3 -m collab_editor demo --root ./demo-run
@@ -205,3 +227,99 @@ museum.undo_mixed(result["internal_id"])
 ## 非目标
 
 这是本地文件协作原型，不提供实时 CRDT 协同、服务端鉴权或恶意同机用户隔离。若要把目录边界变成操作系统级保密边界，应以另一个低权限用户运行合作社端，只通过权限受限的 `exchange/` 交换包，并且不要共享整个馆内目录。
+
+---
+
+## 教室提示窗口与合成通行回执
+
+在原有字幕交接入口（`collab` 命令与 `collab_editor.workspace`）之外，另设一条**教室提示窗口**支线：馆方签发的提示由若干**具名字幕段**组成，签件写明哪些段必须合看才成一句指令、排列次序和获准使用的班级；实际送到每块屏的公开段、次序与签收版本，全部从**旧交稿**和**签收记录**核查。中间被撤下的替换句只留在交接链历史里，不计入最后那次交接。
+
+本题任选的显示办法是第二种——**可折返的分段阅读界面**（`segmented-rewind`）：
+
+- 屏台一次只投影一个受控段，配「第 k 段，尚未读完 / 已读，可折返复查」说明和「本段只是合看指令的一段，不是完整指令」提示；
+- 可任意折返看旧段，但「我已读完本段」与依序确认受次序约束，通行按钮只在**同一会话**把全部必需段读齐、当前界面生成读毕凭据后开放；
+- 小屏（示例档案 `page_chars=5`、`max_pages=2`、`full_screen_chars=8`）容不下 9 字整句一屏，但两段各 4/5 字可逐段呈现、长段还能翻页，因此三工况里的「仅能两页展示且截止宽裕的小屏」可以走通；
+- 重连或段码更新时，会话把已读段的 `(段码, 次序, 文本哈希, 签件封印, 交件)` 与该屏**当前有效交件**重新比对：同版重发可复核续用；同位置换段/换版则旧读标记为失效，必须按当前交件重读，**两个版本绝不拼接**。
+
+### 规则矩阵（全部由测试与 84 项断言锁定）
+
+| 工况 | 系统行为 |
+| --- | --- |
+| 两段「灯亮请等」+「到绿牌才进」实送同屏、班别获准、未过截止、逐段读完 | 教具出具**一张**合成通行回执 `PASS-####`，含整句原文、签件/交件/签收来源与封印；重复提交同凭据幂等返回同一回执 |
+| 真正送达的只有「灯亮请等」（`HO-5001`） | 核查报缺 `SEG-GREEN`；界面不生成读毕凭据；教具以 `missing-segments` 搁下，屏台不亮任何像完整指令的半句 |
+| 两段齐全且读完，但预约表把来客归到许可外组（如 `C9Z`） | 凭据有效仍以 `class-not-authorized` 搁下 |
+| 超过 `practice_deadline` | `practice-deadline-expired` 搁下（截止边界可用 `--at` 注入时钟验证） |
+| 馆方撤签签件 / 被新版 `supersedes` | `instruction-not-applicable` 搁下 |
+| 读第一段后另送同位置替换字幕（新版签件 + 新交件 + 新段码） | 重连复核 `bundle_status=changed`、旧段入 `stale_reads`；旧会话申请被拒；刷新后按新版重读，最终回执只引用新交件，不含旧句与旧交件号 |
+| 上一轮/旧场回执 | 绑定旧 `visit_id/round_id` 与旧截止；当前时刻复用旧凭据只会因过期被拒，只可解释旧场 |
+| 外部查看 | `external-export` / `/api/group/<class>` 只投影该班**当前适用的授权签件**与**属于本组的回执**；其他班别、值班交接链、撤下替换均不外露，并过隐私扫描 |
+
+每次教具判定都写 `decisions/WD-####.json` 与 `issuance-log.jsonl`（`issued` / `withheld` / `already-issued` 及原因码）；只有成功才在 `receipts/` 产生 `PASS-####.json`。
+
+### 目录与模块
+
+```text
+<classroom-root>/
+  classroom.json            #  schema 与单调序号/order_seq 计数器
+  manifests/PM-*.json       # 馆方签件（写一次，带 seal；含合看分组/次序/授权班）
+  revocations/REV-*.json    # 馆方撤签记录（签件本身不改写）
+  screens/SCR-*.json       # 屏档案：普通屏 / 两页小屏与页宽、一屏容限
+  visitors/VIS-*.json       # 本次来访者：授权班别、轮次、练习截止时刻
+  handoffs/HO-*.json        # 旧交稿：实送段、段码、文本哈希、manifest_match、withdrawn
+  signoffs/SO-*.json        # 签收记录：逐段 complete/readable 与哈希
+  sessions/SES-*.json       # 阅读会话：绑定 bundle 指纹、逐段读凭据、事件流
+  credentials/CR-*.json    # 当前界面确认读毕的凭据（带 credential_seal）
+  receipts/PASS-*.json     # 合成通行回执（带 receipt_seal，每组每轮至多一张）
+  decisions/WD-*.json       # 教具每次判定（含搁下原因）
+  audit/screen-*-latest.json
+  exports/                  # 外部授权视图
+```
+
+- `collab_editor/classroom.py`：无第三方依赖的文件型领域引擎（签件封印、交接链核查、值班审计、会话/凭据、教具发回执、外部投影）。
+- `collab_editor/classroom_cli.py`：`collab classroom ...` 子命令（`init / manifest-issue / manifest-revoke / screen-add / visitor-add / handoff-add / handoff-withdraw / signoff-add / audit / session-start / segment-open / segment-read / session-resume / session-refresh / session-complete / issue / receipt-show / group-records / external-export / serve / demo`）。
+- `collab_editor/classroom_web.py` + `collab_editor/web/classroom.html`：标准库 HTTP 服务与单页界面（屏台阅读 / 值班核查 / 本组结单三个页签），API 与 CLI 共用同一引擎。
+- `collab_editor/classroom_demo.py`：84 项断言的可执行核验，内含真实 socket 的 HTTP 三工况走查，产出 `CLASSROOM-DEMO-REPORT.json` 与 `CLASSROOM-REPORT.md`。
+- `tests/test_classroom.py`：14 个回归测试（规则矩阵、封印篡改、截止边界、换段不拼接、持久化重连、CLI 全流程、HTTP 全流程）。
+
+### 亲手走一遍示例
+
+```bash
+# 任课人自拟试用数据（JSON 签件规格）
+cat > /tmp/manifest.json <<'JSON'
+{
+  "manifest_id": "PM-DEMO", "signer": "museum-guidance",
+  "authorized_classes": ["C1"],
+  "instructions": [{
+    "instruction_id": "INSTR-1",
+    "segments": [
+      {"segment_id": "SEG-LIGHT", "order": 1, "text": "灯亮请等"},
+      {"segment_id": "SEG-GREEN", "order": 2, "text": "到绿牌才进"}
+    ]
+  }]
+}
+JSON
+
+R=/tmp/classroom-demo
+./collab classroom init --root "$R"
+./collab classroom manifest-issue --root "$R" --spec /tmp/manifest.json
+./collab classroom screen-add --root "$R" --screen-id SCR-1 --name 普通屏
+./collab classroom visitor-add --root "$R" --visit-id VIS-1 --class C1 \
+  --deadline "$(date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%S+00:00)"
+# 从现有字幕交接包另设窗口时可用 --source-packet 指回 collab 的公开包
+./collab classroom handoff-add --root "$R" --screen SCR-1 --manifest PM-DEMO \
+  --handoff-id HO-1 \
+  --segment 'SEG-LIGHT@1=灯亮请等' --segment 'SEG-GREEN@2=到绿牌才进'
+./collab classroom signoff-add --root "$R" --handoff HO-1
+./collab classroom audit --root "$R" --screen SCR-1 --markdown /tmp/audit.md
+
+./collab classroom session-start --root "$R" --screen SCR-1 --visit VIS-1 --session SES-1
+./collab classroom segment-open  --root "$R" --session SES-1 --segment SEG-LIGHT
+./collab classroom segment-read  --root "$R" --session SES-1 --segment SEG-LIGHT
+./collab classroom segment-read  --root "$R" --session SES-1 --segment SEG-GREEN
+./collab classroom session-complete --root "$R" --session SES-1   # -> CR-xxxx
+./collab classroom issue --root "$R" --session SES-1             # -> PASS-xxxx
+```
+
+委员三种工况可直接用 `bash examples/classroom_scenario.sh` 复现，或启动 `classroom serve` 后在浏览器里操作；核验时只提交当前界面 `session-complete` 产出的那份 `CR-*` 凭据（界面上的「申请通行回执」按钮也是用当前会话凭据提交）。
+
+普通字幕的原发布流程（`init/deliver/edit/push/merge/ack/audit` 与 `examples/scenario.sh`）保持不变且继续可查；教室支线只是从同一交接入口旁路出来的新窗口，不读取、不依赖馆内 `private/` 旁注。

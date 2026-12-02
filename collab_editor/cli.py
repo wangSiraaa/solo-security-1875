@@ -106,6 +106,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("demo", help="run the built-in end-to-end scenario")
     p.add_argument("--root", default="demo-run")
 
+    p = sub.add_parser(
+        "classroom",
+        help="classroom prompt window: signed segments, segmented reader, pass receipts",
+    )
+    p.add_argument("classroom_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+
+    p = sub.add_parser("classroom-demo", help="run the classroom rule scenario with assertions")
+    p.add_argument("--root", default="classroom-run")
+
     return parser
 
 
@@ -130,6 +139,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         report = run_demo(Path(args.root))
         _print_json(report)
         return 0 if report.get("ok") else 1
+
+    if args.command == "classroom-demo":
+        from .classroom_demo import run_classroom_demo
+
+        report = run_classroom_demo(Path(args.root))
+        _print_json(report)
+        return 0 if report.get("ok") else 1
+
+    if args.command == "classroom":
+        from .classroom_cli import main as classroom_main
+
+        return classroom_main(args.classroom_args)
 
     if args.command == "audit":
         findings = scan_for_leaks(args.external, args.canary)

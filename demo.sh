@@ -21,5 +21,22 @@ echo "== Separate-process CLI scenario =="
 bash examples/scenario.sh /workspace/cli-run
 
 echo
-echo "Privacy audit and all scenarios passed."
-echo "See /workspace/demo-run/DEMO-REPORT.md and /workspace/cli-run/audit.json"
+echo "== Classroom prompt window: built-in end-to-end demo =="
+# Unit tests in tests/test_classroom.py were already picked up by discover above.
+python3 -m collab_editor classroom-demo --root /workspace/classroom-run >/workspace/classroom-demo-cli.json
+python3 - <<'PY'
+import json
+r = json.load(open('/workspace/classroom-demo-cli.json'))
+print(f"classroom demo ok={r['ok']} checks={r['check_count']} passed={r.get('passed')}")
+if not r['ok']:
+    raise SystemExit(1)
+PY
+
+echo
+echo "== Classroom separate-process CLI + HTTP walkthrough =="
+bash examples/classroom_scenario.sh /workspace/classroom-cli-run 8137
+
+echo
+echo "All checks passed."
+echo "See /workspace/demo-run/DEMO-REPORT.md, /workspace/cli-run/audit.json,"
+echo "     /workspace/classroom-run/CLASSROOM-REPORT.md and /workspace/classroom-cli-run/"

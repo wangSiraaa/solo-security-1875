@@ -3,3 +3,7 @@ __pycache__/
 /demo-run/
 /cli-run/
 /demo-run-cli.json
+/classroom-run/
+/classroom-cli-run/
+/classroom-demo-cli.json
+/classroom-demo-err.log
